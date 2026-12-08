@@ -1,4 +1,6 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><style>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><style>
+*{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
 #onl{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:2px}
 #onDot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#9ca3af}
 #onl.on #onDot{background:#22c55e;box-shadow:0 0 6px #22c55e}
@@ -11,10 +13,11 @@
 #chIn{flex:1;min-width:0;padding:10px;border-radius:12px;border:2px solid var(--bd);background:var(--card);color:var(--ink);font-size:16px}
 #chSend{padding:10px 16px;border-radius:12px;border:0;background:var(--acc);color:#2b1b00;font-weight:800}
 #chSend:disabled,#chIn:disabled{opacity:.5}
+#chName{padding:8px 10px;border-radius:10px;border:2px solid var(--bd);background:var(--card);color:var(--ink);font-size:16px}
 #t6 .bdg{display:inline-block;min-width:16px;padding:0 4px;margin-left:3px;border-radius:9px;background:#ef4444;color:#fff;font-size:.65rem;line-height:16px}
 </style>
 </head><body>
-<meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
+<meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
 #bsField{position:relative;display:flex;justify-content:center;align-items:center;height:220px;margin:8px 0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .bsboss{font-size:7.5rem;background:none;border:0;line-height:1;padding:0;transition:transform .06s;filter:drop-shadow(0 6px 8px #0006);-webkit-tap-highlight-color:transparent}
 .bsboss.hit{transform:scale(.9) rotate(-4deg)}.bsboss.sh{filter:grayscale(1) brightness(1.4) drop-shadow(0 0 16px #60a5fa)}
@@ -314,23 +317,29 @@ html{background:#06122a!important}
   <button class="reset" id="reset">Сбросить прогресс</button>
 </div>
 
+<script src="config.js"></script>
 <script>
 /* Сетевое ядро: авторизация и шифрование сохранений через сервер */
 window.KNET=(function(){
- const API=window.KURA_API||'',TGW=window.Telegram&&Telegram.WebApp;
- const N={on:false,tok:null,tokAt:0};
+ const API=String(window.KURA_API||'').replace(/\/+$/,''),TGW=window.Telegram&&Telegram.WebApp;
+ const N={on:false,tok:null,tokAt:0,api:API};
+ const rnd=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>(b%36).toString(36)).join('');
+ N.nick=()=>{try{return localStorage.getItem('kura_nick')||''}catch(e){return ''}};
+ N.isTG=()=>!!(TGW&&TGW.initData);
  function ident(){
   if(TGW&&TGW.initData)return{initData:TGW.initData};
-  let d=null;try{d=JSON.parse(localStorage.getItem('kura_guest')||'null')}catch(e){}
-  if(!d){d={id:Math.random().toString(36).slice(2,10),name:'Гость'+Math.floor(Math.random()*9000+1000)};try{localStorage.setItem('kura_guest',JSON.stringify(d))}catch(e){}}
-  return{dev:d};
+  let g=null;try{g=JSON.parse(localStorage.getItem('kura_guest2')||'null')}catch(e){}
+  if(!g||!g.id||!g.key){g={id:rnd(12),key:rnd(24)};try{localStorage.setItem('kura_guest2',JSON.stringify(g))}catch(e){}}
+  return{guest:{id:g.id,key:g.key},gname:N.nick()};
  }
  async function post(p,b){
   const r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign(ident(),b||{}))});
   if(!r.ok){const e=new Error(r.status);e.status=r.status;throw e}return r.json();
  }
- N.post=post;N.api=API;
- N.ready=(async()=>{try{const r=await fetch(API+'/api/health',{cache:'no-store'});const j=await r.json();N.on=!!(j&&j.ok)}catch(e){N.on=false}})();
+ N.post=post;
+ N.ping=async()=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);
+  try{const r=await fetch(API+'/api/health',{cache:'no-store',signal:c.signal});const j=await r.json();N.on=!!(j&&j.ok)}catch(e){N.on=false}clearTimeout(t);return N.on};
+ N.ready=N.ping();
  N.token=async()=>{if(N.tok&&Date.now()-N.tokAt<6*3600e3)return N.tok;const r=await post('/api/auth');N.tok=r.token;N.tokAt=Date.now();return N.tok};
  N.wrapCloud=async save=>{await N.ready;if(!N.on)return save;
   try{const r=await post('/api/save/seal',{save});return r.ok?{k:1,c:r.code}:null}catch(e){return null}};
@@ -604,9 +613,9 @@ async function csWrite(o){const parts=JSON.stringify(o).match(/[\s\S]{1,3000}/g)
 (function(){if(CS)loadCloud();else cloudUI('☁️ Облако недоступно, прогресс хранится в браузере')})();
 const API=window.KURA_API||'';
 let lbTick=null;
-async function api(p,b){const r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({initData:TG.initData},b||{}))});if(!r.ok)throw new Error(r.status);return r.json()}
+function api(p,b){return KNET.post(p,b)}
 async function pushScore(force){
- if(!TG||!TG.initData)return;const t=Math.floor(S.total||0);if(t===lastTot&&!force)return;
+ if(!KNET.on)return;const t=Math.floor(S.total||0);if(t===lastTot&&!force)return;
  const now=Date.now();if(now-lastPush<15000&&!force)return;lastPush=now;lastTot=t;
  try{await api('/api/score',{total:t,level:lvl()+1,skin:S.skin|0})}catch(e){}
 }
@@ -628,12 +637,13 @@ async function loadLB(first){
    w.append(ic,tx,sc);el.appendChild(w);
   });
   if(d.myRank&&d.myRank>d.rows.length){const f=document.createElement('div');f.className='sub';f.style.marginTop='8px';f.textContent='Твоё место: '+d.myRank+' из '+d.players;el.appendChild(f)}
- }catch(e){if(first)el.textContent='Не удалось загрузить таблицу ('+(e&&e.message||e)+'). Попробуй позже.'}
+ }catch(e){if(first)el.textContent=e&&e.status===401?'Таблица доступна только внутри Telegram.':'Не удалось загрузить таблицу ('+(e&&e.message||e)+'). Попробуй позже.'}
 }
 async function openLB(){
  const el=$('lbList');
- if(!TG||!TG.initData){el.textContent='Таблица лидеров работает внутри Telegram. Открой игру через бота.';return}
  el.textContent='Загрузка…';
+ await KNET.ready;if(!KNET.on)await KNET.ping();
+ if(!KNET.on){el.textContent=KNET.api?'Сервер не отвечает (бесплатный хостинг мог уснуть). Попробуй через минуту.':'Сервер таблицы не подключён: укажи его адрес в config.js';return}
  await pushScore(true);await loadLB(true);
  clearInterval(lbTick);
  lbTick=setInterval(()=>{if($('lb').classList.contains('hide')){clearInterval(lbTick);return}loadLB(false)},15000);
@@ -1123,10 +1133,17 @@ if(TG){TG.ready();TG.expand();try{TG.disableVerticalSwipes()}catch(e){}
 
 
 <script>
+/* без зума: iOS игнорирует user-scalable, поэтому глушим жесты */
+['gesturestart','gesturechange','gestureend'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
+document.addEventListener('dblclick',e=>{if(!/^(INPUT|TEXTAREA)$/.test(e.target.tagName))e.preventDefault()},{passive:false});
+</script>
+<script>
 /* Онлайн в реальном времени + чат (SSE) */
 (function(){
  const log=$('chLog'),inp=$('chIn'),btn=$('chSend'),onl=$('onl'),onN=$('onN'),t6=$('t6');
- let es=null,me=null,unread=0,open=false,retry=0,idleT=null,seen=new Set();
+ let es=null,me=null,unread=0,open=false,retry=0,idleT=null,seen=new Set(),warned=false,pingN=0;
+ if(!KNET.isTG()){const nm=document.createElement('input');nm.id='chName';nm.maxLength=16;nm.placeholder='Твоё имя в чате';nm.value=KNET.nick();$('chat').insertBefore(nm,log);
+  nm.onchange=()=>{const v=nm.value.replace(/[^\p{L}\p{N} _-]/gu,'').trim().slice(0,16);nm.value=v;try{localStorage.setItem('kura_nick',v)}catch(e){}KNET.tok=null}}
  const hhmm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
  function sys(t){const d=document.createElement('div');d.className='sys';d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight}
  function addMsg(m){
@@ -1148,7 +1165,10 @@ if(TG){TG.ready();TG.expand();try{TG.disableVerticalSwipes()}catch(e){}
   stop();
   try{
    await KNET.ready;
-   if(!KNET.on){status(false);sys('Сервер чата недоступен');return}
+   if(!KNET.on){status(false);
+    if(!warned){warned=true;sys(KNET.api?'Сервер чата недоступен или просыпается… подключаюсь':'Сервер чата не подключён')}
+    if((KNET.api||pingN<3)&&!document.hidden){pingN++;setTimeout(async()=>{await KNET.ping();connect()},KNET.api?8000:4000)}
+    return}
    const tok=await KNET.token();
    es=new EventSource(KNET.api+'/api/stream?token='+encodeURIComponent(tok));
    es.addEventListener('hello',e=>{const d=JSON.parse(e.data);me=d.me;retry=0;status(true,d.online);log.textContent='';seen.clear();d.history.forEach(addMsg);if(!d.history.length)sys('Пока тихо. Напиши первым!')});
@@ -1158,6 +1178,7 @@ if(TG){TG.ready();TG.expand();try{TG.disableVerticalSwipes()}catch(e){}
   }catch(e){
    status(false);
    if(e&&e.status===401){sys('Чат доступен только внутри Telegram. Открой игру через бота.');return}
+   if(e&&e.status===429){sys('Слишком много запросов, подожди минуту');}
    setTimeout(()=>{if(!document.hidden)connect()},Math.min(20000,1500*Math.pow(2,retry++)));
   }
  }
