@@ -8,15 +8,12 @@ const PORT = +process.env.PORT || 3000;
 const BOT_TOKEN = process.env.BOT_TOKEN || '';
 const DEV = process.env.DEV === '1';              // DEV=1: разрешить гостей вне Telegram (только для тестов!)
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
-const ALLOW_GUESTS = process.env.ALLOW_GUESTS !== '0';   // гости вне Telegram (по умолчанию да)
-const TRUST_PROXY = process.env.TRUST_PROXY !== '0';     // брать IP из X-Forwarded-For (хостинги за прокси)
 const FIRST_MAX = +process.env.FIRST_MAX || 1e9;  // макс. счёт при ПЕРВОМ входе игрока на сервер
 const DATA_DIR = path.join(__dirname, 'data');
 const ROOT = path.join(__dirname, '..');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-if (!BOT_TOKEN && !DEV && !ALLOW_GUESTS) { console.error('Нужен BOT_TOKEN (или разреши гостей: ALLOW_GUESTS=1)'); process.exit(1); }
-if (!BOT_TOKEN) console.warn('BOT_TOKEN не задан: вход через Telegram отключён, работают только гости');
+if (!BOT_TOKEN && !DEV) { console.error('Нужен BOT_TOKEN (или DEV=1 для теста)'); process.exit(1); }
 
 /* ---------- секретный ключ (для шифрования и токенов) ---------- */
 let SECRET;
@@ -29,7 +26,7 @@ const TOK_KEY = crypto.createHash('sha256').update(Buffer.concat([Buffer.from('t
 
 /* ---------- база (json-файл) ---------- */
 const dbFile = path.join(DATA_DIR, 'db.json');
-let DB = { users: {}, chat: [], guests: {} };
+let DB = { users: {}, chat: [] };
 try { DB = Object.assign(DB, JSON.parse(fs.readFileSync(dbFile, 'utf8'))); } catch (e) {}
 let dirty = false;
 const touch = () => { dirty = true; };
@@ -54,24 +51,9 @@ function verifyInitData(initData) {
     return { uid: 't' + u.id, name: String(u.username || u.first_name || 'Игрок').slice(0, 24) };
   } catch (e) { return null; }
 }
-const clientIp = req => (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '';
-const guestHits = new Map();
-setInterval(() => guestHits.clear(), 3600e3).unref();
-const guestOk = ip => { const n = (guestHits.get(ip) || 0) + 1; guestHits.set(ip, n); return n <= 30; };   // не больше 30 новых гостей в час с одного IP
-function guestIdent(body, ip) {
-  const g = body.guest || {};
-  if (!/^[a-z0-9]{8,24}$/.test(String(g.id)) || !/^[a-z0-9]{16,64}$/.test(String(g.key))) return null;
-  const uid = 'g' + g.id, h = crypto.createHash('sha256').update(String(g.key)).digest('hex');
-  DB.guests = DB.guests || {};
-  if (DB.guests[uid]) { if (DB.guests[uid] !== h) return null; }          // чужой id без своего ключа не подойдёт
-  else { if (!guestOk(ip)) return null; DB.guests[uid] = h; touch(); }
-  const nm = String(body.gname || '').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 16) || 'Гость' + g.id.slice(0, 4);
-  return { uid, name: nm };
-}
-function identify(body, ip) {
+function identify(body) {
   if (body.token) return verifyToken(body.token);
   if (body.initData && BOT_TOKEN) return verifyInitData(body.initData);
-  if (body.guest && (ALLOW_GUESTS || DEV)) return guestIdent(body, ip);
   if (DEV && body.dev && /^[\w-]{3,24}$/.test(String(body.dev.id))) return { uid: 'd' + body.dev.id, name: String(body.dev.name || 'Гость').replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 24) || 'Гость' };
   return null;
 }
@@ -190,11 +172,11 @@ function readBody(req) {
 }
 const ipHits = new Map();
 setInterval(() => ipHits.clear(), 60000).unref();
-const limited = req => { const ip = clientIp(req); const n = (ipHits.get(ip) || 0) + 1; ipHits.set(ip, n); return n > 600; };
+const limited = req => { const ip = req.socket.remoteAddress; const n = (ipHits.get(ip) || 0) + 1; ipHits.set(ip, n); return n > 600; };
 
 async function api(req, res, url) {
   const p = url.pathname;
-  if (req.method === 'GET' && p === '/api/health') return json(res, 200, { ok: true, online: onlineCount(), guests: ALLOW_GUESTS || DEV, telegram: !!BOT_TOKEN });
+  if (req.method === 'GET' && p === '/api/health') return json(res, 200, { ok: true, online: onlineCount(), dev: DEV });
   if (req.method === 'GET' && p === '/api/stream') {
     const u = verifyToken(url.searchParams.get('token'));
     if (!u) return json(res, 401, { error: 'auth' });
@@ -217,7 +199,7 @@ async function api(req, res, url) {
     touch(); return json(res, 200, { ok: true });
   }
 
-  const u = identify(body, clientIp(req));
+  const u = identify(body);
   if (!u) return json(res, 401, { error: 'auth' });
 
   if (p === '/api/auth') return json(res, 200, { token: makeToken(u), uid: u.uid, name: u.name });
