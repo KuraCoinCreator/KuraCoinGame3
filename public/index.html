@@ -542,15 +542,22 @@ function sfxVoice(ctx,dest,t,isC,rate,cluck){
   const sp=ctx.createBufferSource();sp.buffer=N(.25);const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=6500;const sg=ctx.createGain();sg.gain.setValueAtTime(.0001,t+.03);sg.gain.exponentialRampToValueAtTime(.12,t+.06);sg.gain.exponentialRampToValueAtTime(.0001,t+.3);sp.connect(hp);hp.connect(sg);sg.connect(dest);sp.start(t+.03);sp.stop(t+.3)}
  else{coin(1568*rate,.03,.07,.09);coin(2093*rate,.045,.04,.08)}
 }
-const SFX=(()=>{let ctx=null,out=null,on=true,last=0,cnt=0;try{on=localStorage.getItem('kura_sfx')!=='0'}catch(e){}
- function init(){if(ctx){if(ctx.state==='suspended')ctx.resume().catch(()=>{});return ctx}
+const SFX=(()=>{let ctx=null,out=null,on=true,last=0;try{on=localStorage.getItem('kura_sfx')!=='0'}catch(e){}
+ function init(){if(ctx){if(ctx.state!=='running')ctx.resume().catch(()=>{});return ctx}
   const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;
-  try{ctx=new C();const m=ctx.createGain();m.gain.value=.6;const cp=ctx.createDynamicsCompressor();m.connect(cp);cp.connect(ctx.destination);out=m}catch(e){ctx=null}return ctx}
- const unlock=()=>{if(on)init()};['pointerup','touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,unlock,{once:true,passive:true}));
+  try{ctx=new C();const m=ctx.createGain();m.gain.value=.6;const cp=ctx.createDynamicsCompressor();m.connect(cp);cp.connect(ctx.destination);out=m;
+   try{const b=ctx.createBuffer(1,1,22050),sr=ctx.createBufferSource();sr.buffer=b;sr.connect(ctx.destination);sr.start(0)}catch(e){}   /* тихий «пинок» для iOS */
+   ctx.resume().catch(()=>{})}catch(e){ctx=null}return ctx}
+ /* создаём/будим контекст на касание, пока он не заработает */
+ const evs=['touchend','pointerup','click','keydown'];
+ const unlock=()=>{if(!on)return;const c=init();if(c&&c.state==='running')evs.forEach(x=>document.removeEventListener(x,unlock,true))};
+ evs.forEach(x=>document.addEventListener(x,unlock,true));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&on&&ctx&&ctx.state!=='running')ctx.resume().catch(()=>{})});
  return{get on(){return on},
   set(v){on=v;try{localStorage.setItem('kura_sfx',v?'1':'0')}catch(e){}if(v)init()},
-  tap(isC){if(!on)return;const now=performance.now();if(now-last<30)return;last=now;const c=init();if(!c||c.state!=='running'){if(c)c.resume().catch(()=>{});return}
-   cnt++;sfxVoice(c,out,c.currentTime+.005,isC,.9+Math.random()*.24,!isC&&Math.random()<.1)}}
+  tap(isC){if(!on)return;const now=performance.now();if(now-last<30)return;last=now;const c=init();if(!c)return;
+   const go=()=>sfxVoice(c,out,c.currentTime+.005,isC,.9+Math.random()*.24,!isC&&Math.random()<.1);
+   if(c.state==='running')go();else c.resume().then(()=>{if(c.state==='running')go()}).catch(()=>{})}}
 })();
 (function(){const b=$('sfx');const sync=()=>{b.textContent=SFX.on?'🔊':'🔈'};sync();
  b.onclick=e=>{e.stopPropagation();SFX.set(!SFX.on);sync();toast(SFX.on?'🔊 Звуки тапов включены':'🔈 Звуки тапов выключены')}})();
@@ -615,7 +622,7 @@ const API=window.KURA_API||'';
 let lbTick=null;
 function api(p,b){return KNET.post(p,b)}
 async function pushScore(force){
- if(!KNET.on)return;const t=Math.floor(S.total||0);if(t===lastTot&&!force)return;
+ if(!KNET.on&&!KNET.isTG())return;const t=Math.floor(S.total||0);if(t===lastTot&&!force)return;
  const now=Date.now();if(now-lastPush<15000&&!force)return;lastPush=now;lastTot=t;
  try{await api('/api/score',{total:t,level:lvl()+1,skin:S.skin|0})}catch(e){}
 }
@@ -637,13 +644,13 @@ async function loadLB(first){
    w.append(ic,tx,sc);el.appendChild(w);
   });
   if(d.myRank&&d.myRank>d.rows.length){const f=document.createElement('div');f.className='sub';f.style.marginTop='8px';f.textContent='Твоё место: '+d.myRank+' из '+d.players;el.appendChild(f)}
- }catch(e){if(first)el.textContent=e&&e.status===401?'Таблица доступна только внутри Telegram.':'Не удалось загрузить таблицу ('+(e&&e.message||e)+'). Попробуй позже.'}
+ }catch(e){if(first)el.textContent=e&&e.status===401?'Таблица доступна только внутри Telegram.':e&&e.status===404?'Сервер не отвечает на запрос таблицы. Проверь, что на хостинге запущен актуальный сервер.':'Не удалось загрузить таблицу ('+(e&&e.message||e)+'). Попробуй позже.'}
 }
 async function openLB(){
  const el=$('lbList');
  el.textContent='Загрузка…';
  await KNET.ready;if(!KNET.on)await KNET.ping();
- if(!KNET.on){el.textContent=KNET.api?'Сервер не отвечает (бесплатный хостинг мог уснуть). Попробуй через минуту.':'Сервер таблицы не подключён: укажи его адрес в config.js';return}
+ if(!KNET.on&&!KNET.isTG()){el.textContent=KNET.api?'Сервер не отвечает (бесплатный хостинг мог уснуть). Попробуй через минуту.':'Вне Telegram таблица работает после обновления сервера. Открой игру через бота.';return}
  await pushScore(true);await loadLB(true);
  clearInterval(lbTick);
  lbTick=setInterval(()=>{if($('lb').classList.contains('hide')){clearInterval(lbTick);return}loadLB(false)},15000);
@@ -1097,21 +1104,40 @@ function bsEnd(win,msg){if(!BS.on)return;BS.on=false;MG.on=false;clearInterval(B
 /* Плейлист */
 const TR=[{n:'Jingle Bells (Колокольчики)',s:'tracks/1.mp4'},{n:'Мы желаем вам счастья (вальс)',s:'tracks/2.mp4'},{n:'Тихая ночь',s:'tracks/3.mp4'},{n:'Старый год (Auld Lang Syne)',s:'tracks/4.mp4'},{n:'Метель (8-бит)',s:'tracks/5.mp4'},{n:'Снежный вальс (ремикс)',s:'tracks/6.mp4'},{n:'Дед Мороз Хаус',s:'tracks/7.mp4'},{n:'Ёлочное Диско',s:'tracks/8.mp4'},{n:'Бой курантов (lo-fi)',s:'tracks/9.mp4'},{n:'Новогодний бит (Trap)',s:'tracks/10.mp4'},{n:'Снежный двор (вальс-шкатулка)',s:'tracks/11.mp4'},{n:'Огни на ёлке',s:'tracks/12.mp4'},{n:'Тройка по снегу',s:'tracks/13.mp4'},{n:'Полночь у камина',s:'tracks/14.mp4'},{n:'Куриный фанк',s:'tracks/15.mp4'}];
 for(let i=TR.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[TR[i],TR[j]]=[TR[j],TR[i]]}
-const AUD=new Audio();AUD.volume=.7;
-let mOn=false,ti=0;
-const BL={};
+const AUD=new Audio();AUD.volume=.7;AUD.preload='auto';AUD.setAttribute('playsinline','');
+try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}   /* iPhone: играть даже при беззвучном режиме */
+let mOn=false,ti=0,wantPlay=false,failN=0,gArmed=false,pref=true;
+try{pref=localStorage.getItem('kura_music')!=='0'}catch(e){}
 function srcOf(i){return TR[i].s}
 function loadT(k){ti=(k+TR.length)%TR.length;AUD.fb=0;AUD.src=srcOf(ti)}
-
+function setMusicUI(on){mOn=on;$('mus').textContent=on?'🎵':'🔇'}
 loadT(0);
+AUD.addEventListener('playing',()=>{failN=0;setMusicUI(true)});
+/* трек не загрузился (нет файла, плохая сеть): пробуем следующий */
+function trackFailed(src){if(src!==AUD.src||!wantPlay)return false;     /* уже перешли на другой трек */
+ if(++failN>=TR.length){wantPlay=false;setMusicUI(false);toast('🔇 Музыка не загрузилась. Проверь папку tracks');return false}
+ loadT(ti+1);AUD.play().catch(e=>{if(e&&e.name==='NotSupportedError')trackFailed(AUD.src)});return true}
+AUD.addEventListener('error',()=>trackFailed(AUD.src));
 AUD.addEventListener('ended',()=>{loadT(ti+1);AUD.play().catch(()=>{});toast('🎵 '+TR[ti].n)});
-function musicOn(){AUD.play().then(()=>{mOn=true;$('mus').textContent='🎵';toast('🎵 '+TR[ti].n);try{localStorage.setItem('kura_music','1')}catch(e){}}).catch(()=>{toast('🔇 Звук не запустился. Нажми 🔇 ещё раз')})}
-function musicOff(){AUD.pause();mOn=false;$('mus').textContent='🔇';try{localStorage.setItem('kura_music','0')}catch(e){}}
-$('mus').onclick=e=>{e.stopPropagation();mOn?musicOff():musicOn()};
-$('nxt').onclick=e=>{e.stopPropagation();loadT(ti+1);if(mOn)AUD.play().catch(()=>{});toast('🎵 '+TR[ti].n)};
-document.addEventListener('visibilitychange',()=>{if(!mOn)return;document.hidden?AUD.pause():AUD.play().catch(()=>{})});
-let wantMusic=true;try{wantMusic=localStorage.getItem('kura_music')!=='0'}catch(e){}
-if(wantMusic)document.addEventListener('pointerup',function f(e){if(e.target.id==='mus'||e.target.id==='nxt')return;document.removeEventListener('pointerup',f);if(!mOn)musicOn()});
+function musicOn(manual){wantPlay=true;pref=true;const s0=AUD.src;
+ return AUD.play().then(()=>{setMusicUI(true);toast('🎵 '+TR[ti].n);try{localStorage.setItem('kura_music','1')}catch(e){}return true})
+ .catch(err=>{
+  if(err&&err.name==='AbortError')return true;           /* play прервала смена трека после ошибки: он запустится сам */
+  if(err&&err.name==='NotAllowedError'){wantPlay=false;setMusicUI(false);armGesture();if(manual)toast('🔇 Коснись экрана ещё раз: браузер ждёт касания');return false}
+  if(err&&err.name==='NotSupportedError'){return trackFailed(s0)}   /* файл не загрузился ещё до касания: берём следующий */
+  return false})}
+function musicOff(){wantPlay=false;pref=false;AUD.pause();setMusicUI(false);try{localStorage.setItem('kura_music','0')}catch(e){}}
+/* браузеры разрешают звук только после касания: ждём любое касание и повторяем, пока не получится */
+function armGesture(){if(gArmed||!pref)return;gArmed=true;
+ const evs=['touchend','pointerup','click','keydown'];
+ const h=e=>{if(!pref){evs.forEach(x=>document.removeEventListener(x,h,true));gArmed=false;return}
+  if(e.target&&(e.target.id==='mus'||e.target.id==='nxt'))return;
+  musicOn().then(ok=>{if(ok){evs.forEach(x=>document.removeEventListener(x,h,true));gArmed=false}})};
+ evs.forEach(x=>document.addEventListener(x,h,true))}
+$('mus').onclick=e=>{e.stopPropagation();mOn?musicOff():musicOn(true)};
+$('nxt').onclick=e=>{e.stopPropagation();loadT(ti+1);if(mOn||wantPlay)AUD.play().catch(()=>{});toast('🎵 '+TR[ti].n)};
+document.addEventListener('visibilitychange',()=>{if(!mOn)return;if(document.hidden)AUD.pause();else AUD.play().catch(()=>{armGesture()})});
+if(pref)armGesture();
 
 if(TG){TG.ready();TG.expand();try{TG.disableVerticalSwipes()}catch(e){}
  const th=()=>{document.documentElement.setAttribute('data-theme',TG.colorScheme==='dark'?'dark':'light');try{const c=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();TG.setHeaderColor(c);TG.setBackgroundColor(c)}catch(e){}};
@@ -1166,7 +1192,7 @@ document.addEventListener('dblclick',e=>{if(!/^(INPUT|TEXTAREA)$/.test(e.target.
   try{
    await KNET.ready;
    if(!KNET.on){status(false);
-    if(!warned){warned=true;sys(KNET.api?'Сервер чата недоступен или просыпается… подключаюсь':'Сервер чата не подключён')}
+    if(!warned){warned=true;sys(KNET.api?'Сервер чата недоступен или просыпается… подключаюсь':'Чат пока недоступен: на сервере нет обновления (файл server/server.js)')}
     if((KNET.api||pingN<3)&&!document.hidden){pingN++;setTimeout(async()=>{await KNET.ping();connect()},KNET.api?8000:4000)}
     return}
    const tok=await KNET.token();
